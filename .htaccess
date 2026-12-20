@@ -1,0 +1,88 @@
+# ==============================================================================
+# ILMUNA NOTES — PRODUCTION .HTACCESS (notes.ilmuna.my.id / Laragon)
+# Lingkungan Server: LiteSpeed / Apache / cPanel (User: uofruaju)
+# ==============================================================================
+
+# 1. WAJIB: Izinkan Mikrofon untuk Rekam Suara Notulen Langsung di Browser
+<IfModule mod_headers.c>
+    Header unset Permissions-Policy
+    Header always set Permissions-Policy "microphone=(self), geolocation=(), camera=()"
+</IfModule>
+
+# 2. Konfigurasi Upload Audio Besar (hingga 128 MB) & Timeout Pipeline AI
+<IfModule lsapi_module>
+    php_flag log_errors On
+    php_flag display_errors Off
+    php_value max_execution_time 300
+    php_value max_input_time 600
+    php_value memory_limit 256M
+    php_value post_max_size 128M
+    php_value upload_max_filesize 128M
+</IfModule>
+
+<IfModule php8_module>
+    php_flag log_errors On
+    php_flag display_errors Off
+    php_value max_execution_time 300
+    php_value max_input_time 600
+    php_value memory_limit 256M
+    php_value post_max_size 128M
+    php_value upload_max_filesize 128M
+</IfModule>
+
+# 3. Keamanan: Matikan Directory Listing & Blokir File Sensitif
+Options -Indexes
+
+<FilesMatch "^(\.env|\.git|\.htaccess|skema-notes\.sql|ilmuna_notes\.sqlite|composer\.(json|lock)|requirements\.txt|.*\.py)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Lewati interstitial Guardian Dome pada handshake Margo One SSO, SLO webhook, logout & API JSON/PDF
+<FilesMatch "^(sso-callback|sso-logout-webhook|logout|quick-process|pdf-download|health)\.php$">
+    <IfModule lsapi_module>
+        php_value auto_prepend_file none
+    </IfModule>
+    <IfModule php8_module>
+        php_value auto_prepend_file none
+    </IfModule>
+</FilesMatch>
+
+# Blokir akses HTTP langsung ke folder internal python/, storage/, dan sdk/ + Clean Extensionless URLs (Tanpa .php)
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # 1. Blokir folder sensitif
+    RewriteRule ^(python|storage|sdk)/ - [F,L,NC]
+
+    # 2. Arahkan GET /index.php ke / dan GET /halaman.php ke /halaman (R=302 agar aman dari cache permanen browser)
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{THE_REQUEST} \s/+((?:[^\s?]+/)?)index\.php[\s?] [NC]
+    RewriteRule ^index\.php$ /%1 [R=302,L,NE]
+
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{REQUEST_URI} !/(api/|sso-callback\.php|sso-logout-webhook\.php) [NC]
+    RewriteCond %{THE_REQUEST} \s/+([^\s?]+)\.php[\s?] [NC]
+    RewriteRule \.php$ /%1 [R=302,L,NE]
+
+    # 3. Jangan rewrite bila file atau direktori fisik memang ada
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # 4. Internal rewrite bersih: /login -> login.php, /logout -> logout.php, /api/health -> api/health.php, dll.
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME}\.php -f
+    RewriteRule ^(.+?)/?$ $1.php [L,QSA]
+
+    # 5. Fallback ke index.php
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule . index.php [L]
+</IfModule>

@@ -1,0 +1,16 @@
+.env
+*.sqlite
+*.log
+python/.venv/
+python/__pycache__/
+python/*.pyc
+storage/audio/*
+!storage/audio/.gitkeep
+storage/pdf/*
+!storage/pdf/.gitkeep
+storage/jobs/*
+!storage/jobs/.gitkeep
+storage/logs/*
+!storage/logs/.gitkeep
+uploads/kop/*
+uploads/ttd/*

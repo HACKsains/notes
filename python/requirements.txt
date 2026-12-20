@@ -1,0 +1,17 @@
+# ==============================================================================
+# ILMUNA NOTES — PYTHON 3 PIPELINE DEPENDENCIES
+# ==============================================================================
+# Catatan:
+# - Mode 'rule' & 'gemini' (via urllib stdlib) dapat berjalan LANGSUNG dengan
+#   Python 3 standar tanpa instalasi paket tambahan!
+# - Pasang paket di bawah ini sesuai provider ASR/AI yang dipilih:
+
+# 1. ASR Lokal / Offline (Direkomendasikan untuk Laragon Windows / VPS Linux)
+faster-whisper>=1.0.3
+
+# 2. Cloud Multimodal & LLM SDK (Opsional — fallback urllib sudah built-in)
+google-genai>=1.0.0
+openai>=1.50.0
+
+# 3. Utilitas Env & Validasi
+python-dotenv>=1.0.1
