@@ -13,4 +13,6 @@ storage/jobs/*
 storage/logs/*
 !storage/logs/.gitkeep
 uploads/kop/*
+!uploads/kop/.gitkeep
 uploads/ttd/*
+!uploads/ttd/.gitkeep

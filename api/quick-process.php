@@ -35,6 +35,7 @@ try {
     $pimpinan     = trim((string)($_POST['pimpinan_rapat'] ?? 'Pimpinan Rapat'));
     $notulis      = trim((string)($_POST['notulis'] ?? ($user['nama_lengkap'] ?? 'Notulis')));
     $kategoriId   = (int)($_POST['kategori_id'] ?? 0);
+    $instansiId   = (int)($_POST['instansi_id'] ?? 0);
     $transcriptTx = trim((string)($_POST['transcript_text'] ?? ''));
     $durasiDetik  = max(0, (int)($_POST['durasi_detik'] ?? 0));
 
@@ -79,8 +80,22 @@ try {
         notes_json_response(false, 'Rekam suara, unggah file audio, atau isi transkrip rapat terlebih dahulu.', null, 422);
     }
 
-    // Ambil kop instansi default & nama kategori
-    $instansi = $pdo->query("SELECT * FROM identitas_instansi ORDER BY is_default DESC, id ASC LIMIT 1")->fetch() ?: [];
+    // Ambil kop instansi sesuai pilihan user (atau default aktif di DB)
+    $instansi = [];
+    if ($instansiId > 0) {
+        $stIns = $pdo->prepare("SELECT * FROM identitas_instansi WHERE id = ? LIMIT 1");
+        $stIns->execute([$instansiId]);
+        $instansi = $stIns->fetch() ?: [];
+    }
+    if (empty($instansi)) {
+        $instansi = $pdo->query("SELECT * FROM identitas_instansi ORDER BY is_default DESC, id ASC LIMIT 1")->fetch() ?: [];
+    }
+    if ($pimpinan === '' && !empty($instansi['pimpinan_nama'])) {
+        $pimpinan = (string)$instansi['pimpinan_nama'];
+    }
+    if ($notulis === '' && !empty($instansi['notulis_default_nama'])) {
+        $notulis = (string)$instansi['notulis_default_nama'];
+    }
     $kategoriNama = 'Rapat Resmi';
     if ($kategoriId > 0) {
         $stK = $pdo->prepare("SELECT nama_kategori FROM notulen_kategori WHERE id = ?");

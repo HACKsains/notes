@@ -68,6 +68,174 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === '1') {
         notes_json_response(true, 'Dokumen notulen berhasil dihapus.', ['id' => $id]);
     }
 
+    if ($action === 'save_instansi' && strtoupper($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        if (!notes_verify_csrf()) {
+            notes_json_response(false, 'Token CSRF tidak valid.', null, 403);
+        }
+        $id           = (int)($_POST['id'] ?? 0);
+        $namaInstansi = trim((string)($_POST['nama_instansi'] ?? ''));
+        $subKop       = trim((string)($_POST['sub_judul_kop'] ?? ''));
+        $alamat       = trim((string)($_POST['alamat'] ?? ''));
+        $kontak       = trim((string)($_POST['kontak'] ?? ''));
+        $kotaTtd      = trim((string)($_POST['kota_ttd'] ?? ''));
+        $pimpNama     = trim((string)($_POST['pimpinan_nama'] ?? ''));
+        $pimpJab      = trim((string)($_POST['pimpinan_jabatan'] ?? ''));
+        $pimpNip      = trim((string)($_POST['pimpinan_nip'] ?? ''));
+        $notNama      = trim((string)($_POST['notulis_default_nama'] ?? ''));
+        $notJab       = trim((string)($_POST['notulis_default_jabatan'] ?? ''));
+        $notNip       = trim((string)($_POST['notulis_default_nip'] ?? ''));
+        $isDefault    = !empty($_POST['is_default']) ? 1 : 0;
+        $removeLogo   = !empty($_POST['remove_logo']) ? 1 : 0;
+
+        if ($namaInstansi === '') {
+            notes_json_response(false, 'Nama instansi / organisasi wajib diisi.', null, 422);
+        }
+
+        $existingLogo = null;
+        if ($id > 0) {
+            $stOld = $pdo->prepare("SELECT id, logo_path FROM identitas_instansi WHERE id = ? LIMIT 1");
+            $stOld->execute([$id]);
+            $oldRow = $stOld->fetch();
+            if (!$oldRow) {
+                notes_json_response(false, 'Data preset kop instansi tidak ditemukan.', null, 404);
+            }
+            $existingLogo = !empty($oldRow['logo_path']) ? (string)$oldRow['logo_path'] : null;
+        }
+
+        $logoPath = $existingLogo;
+        if ($removeLogo === 1 && $existingLogo) {
+            $oldAbs = BASE_PATH . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, ltrim($existingLogo, '/\\'));
+            if (strpos(str_replace('\\', '/', $existingLogo), 'uploads/kop/') === 0 && is_file($oldAbs)) {
+                @unlink($oldAbs);
+            }
+            $logoPath = null;
+        }
+
+        if (!empty($_FILES['logo_file']) && is_uploaded_file($_FILES['logo_file']['tmp_name'])) {
+            $f = $_FILES['logo_file'];
+            if ((int)$f['size'] > 2 * 1024 * 1024) {
+                notes_json_response(false, 'Ukuran gambar logo kop maksimal 2 MB.', null, 422);
+            }
+            $imgInfo = @getimagesize($f['tmp_name']);
+            $allowedMimes = [
+                'image/png'  => 'png',
+                'image/jpeg' => 'jpg',
+                'image/webp' => 'webp',
+            ];
+            $mime = is_array($imgInfo) ? (string)($imgInfo['mime'] ?? '') : '';
+            if (!isset($allowedMimes[$mime])) {
+                notes_json_response(false, 'Format logo harus gambar PNG, JPG, atau WEBP yang valid.', null, 422);
+            }
+            $kopDir = BASE_PATH . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'kop';
+            if (!is_dir($kopDir)) {
+                @mkdir($kopDir, 0755, true);
+            }
+            $newName = 'kop_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $allowedMimes[$mime];
+            $destAbs = $kopDir . DIRECTORY_SEPARATOR . $newName;
+            if (!move_uploaded_file($f['tmp_name'], $destAbs)) {
+                notes_json_response(false, 'Gagal menyimpan berkas logo kop ke server.', null, 500);
+            }
+            if ($existingLogo && strpos(str_replace('\\', '/', $existingLogo), 'uploads/kop/') === 0) {
+                $oldAbs = BASE_PATH . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, ltrim($existingLogo, '/\\'));
+                if (is_file($oldAbs)) @unlink($oldAbs);
+            }
+            $logoPath = 'uploads/kop/' . $newName;
+        }
+
+        $totalRows = (int)$pdo->query("SELECT COUNT(*) FROM identitas_instansi")->fetchColumn();
+        if ($totalRows === 0) {
+            $isDefault = 1;
+        }
+        if ($isDefault === 1) {
+            $pdo->exec("UPDATE identitas_instansi SET is_default = 0");
+        }
+
+        if ($id > 0) {
+            $stUp = $pdo->prepare(
+                "UPDATE identitas_instansi
+                 SET nama_instansi = ?, sub_judul_kop = ?, alamat = ?, kontak = ?, kota_ttd = ?, logo_path = ?,
+                     pimpinan_nama = ?, pimpinan_jabatan = ?, pimpinan_nip = ?,
+                     notulis_default_nama = ?, notulis_default_jabatan = ?, notulis_default_nip = ?,
+                     is_default = ?, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ?"
+            );
+            $stUp->execute([
+                $namaInstansi, $subKop, $alamat, $kontak, $kotaTtd, $logoPath,
+                $pimpNama, $pimpJab, $pimpNip, $notNama, $notJab, $notNip,
+                $isDefault, $id
+            ]);
+            $savedId = $id;
+            $msg = 'Preset kop instansi & penandatangan berhasil diperbarui. PDF akan otomatis memakai kop terbaru.';
+        } else {
+            $stIn = $pdo->prepare(
+                "INSERT INTO identitas_instansi
+                (nama_instansi, sub_judul_kop, alamat, kontak, kota_ttd, logo_path,
+                 pimpinan_nama, pimpinan_jabatan, pimpinan_nip,
+                 notulis_default_nama, notulis_default_jabatan, notulis_default_nip, is_default)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            );
+            $stIn->execute([
+                $namaInstansi, $subKop, $alamat, $kontak, $kotaTtd, $logoPath,
+                $pimpNama, $pimpJab, $pimpNip, $notNama, $notJab, $notNip, $isDefault
+            ]);
+            $savedId = (int)$pdo->lastInsertId();
+            $msg = 'Preset kop instansi baru berhasil ditambahkan.';
+        }
+
+        // Pastikan selalu ada minimal 1 preset default
+        $hasDef = (int)$pdo->query("SELECT COUNT(*) FROM identitas_instansi WHERE is_default = 1")->fetchColumn();
+        if ($hasDef === 0) {
+            $pdo->prepare("UPDATE identitas_instansi SET is_default = 1 WHERE id = ?")->execute([$savedId]);
+        }
+
+        $inst = $pdo->query("SELECT * FROM identitas_instansi ORDER BY is_default DESC, id ASC")->fetchAll();
+        notes_json_response(true, $msg, ['id' => $savedId, 'instansi' => $inst]);
+    }
+
+    if ($action === 'set_default_instansi' && strtoupper($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        if (!notes_verify_csrf()) {
+            notes_json_response(false, 'Token CSRF tidak valid.', null, 403);
+        }
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id <= 0) {
+            notes_json_response(false, 'ID preset kop tidak valid.', null, 422);
+        }
+        $pdo->exec("UPDATE identitas_instansi SET is_default = 0");
+        $pdo->prepare("UPDATE identitas_instansi SET is_default = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$id]);
+        $inst = $pdo->query("SELECT * FROM identitas_instansi ORDER BY is_default DESC, id ASC")->fetchAll();
+        notes_json_response(true, 'Preset kop default PDF A4 berhasil diubah.', ['id' => $id, 'instansi' => $inst]);
+    }
+
+    if ($action === 'delete_instansi' && strtoupper($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        if (!notes_verify_csrf()) {
+            notes_json_response(false, 'Token CSRF tidak valid.', null, 403);
+        }
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id <= 0) {
+            notes_json_response(false, 'ID preset kop tidak valid.', null, 422);
+        }
+        $totalRows = (int)$pdo->query("SELECT COUNT(*) FROM identitas_instansi")->fetchColumn();
+        if ($totalRows <= 1) {
+            notes_json_response(false, 'Minimal harus tersisa 1 preset kop instansi. Silakan edit preset yang ada.', null, 422);
+        }
+        $st = $pdo->prepare("SELECT logo_path, is_default FROM identitas_instansi WHERE id = ? LIMIT 1");
+        $st->execute([$id]);
+        $row = $st->fetch();
+        if ($row && !empty($row['logo_path']) && strpos(str_replace('\\', '/', (string)$row['logo_path']), 'uploads/kop/') === 0) {
+            $oldAbs = BASE_PATH . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, ltrim((string)$row['logo_path'], '/\\'));
+            if (is_file($oldAbs)) @unlink($oldAbs);
+        }
+        $pdo->prepare("DELETE FROM identitas_instansi WHERE id = ?")->execute([$id]);
+        if ($row && (int)$row['is_default'] === 1) {
+            $firstId = (int)$pdo->query("SELECT id FROM identitas_instansi ORDER BY id ASC LIMIT 1")->fetchColumn();
+            if ($firstId > 0) {
+                $pdo->prepare("UPDATE identitas_instansi SET is_default = 1 WHERE id = ?")->execute([$firstId]);
+            }
+        }
+        $inst = $pdo->query("SELECT * FROM identitas_instansi ORDER BY is_default DESC, id ASC")->fetchAll();
+        notes_json_response(true, 'Preset kop instansi berhasil dihapus.', ['id' => $id, 'instansi' => $inst]);
+    }
+
     notes_json_response(false, 'Aksi AJAX tidak dikenali.', null, 400);
 }
 
@@ -220,6 +388,12 @@ $verRec = file_exists(BASE_PATH . '/assets/js/voice-recorder.js') ? filemtime(BA
                 <iconify-icon icon="solar:diploma-verified-bold" width="18" style="color:#0D7A87;"></iconify-icon>
                 <strong style="color:#1D3B5E; font-size:13.5px;">Preset Kop Instansi &amp; Penandatangan PDF A4</strong>
             </div>
+            <div class="ilm-data-toolbar__right">
+                <button type="button" class="ilmuna-nav-btn ilmuna-nav-btn--primary" id="btnAddKop">
+                    <iconify-icon icon="solar:add-circle-bold" width="17"></iconify-icon>
+                    <span>Tambah Preset Kop</span>
+                </button>
+            </div>
         </div>
         <div class="ilm-card-grid" id="kopList"></div>
     </div>
@@ -289,7 +463,7 @@ $verRec = file_exists(BASE_PATH . '/assets/js/voice-recorder.js') ? filemtime(BA
                     <span>Identitas &amp; Metadata Rapat</span>
                 </div>
                 <div class="notes-form-grid">
-                    <div class="notes-field">
+                    <div class="notes-field" style="grid-column: 1 / -1;">
                         <label for="inpJudul">Judul Rapat *</label>
                         <input type="text" id="inpJudul" name="judul" required placeholder="Contoh: Rapat Koordinasi Persiapan Ujian Semester">
                     </div>
@@ -302,20 +476,24 @@ $verRec = file_exists(BASE_PATH . '/assets/js/voice-recorder.js') ? filemtime(BA
                         </select>
                     </div>
                     <div class="notes-field">
+                        <label for="inpInstansi">Preset Kop &amp; TTD PDF</label>
+                        <select id="inpInstansi" name="instansi_id"></select>
+                    </div>
+                    <div class="notes-field">
                         <label for="inpTanggal">Tanggal Rapat</label>
                         <input type="text" id="inpTanggal" name="tanggal_rapat" value="<?php echo date('Y-m-d'); ?>" data-ilm-calendar="date" readonly style="cursor:pointer;">
                     </div>
                     <div class="notes-field">
                         <label for="inpTempat">Tempat / Media Rapat</label>
-                        <input type="text" id="inpTempat" name="tempat" value="Ruang Rapat SMAN 4 Bojonegoro">
+                        <input type="text" id="inpTempat" name="tempat" placeholder="Contoh: Ruang Rapat Utama / Zoom Meeting">
                     </div>
                     <div class="notes-field">
                         <label for="inpPimpinan">Pimpinan Rapat</label>
-                        <input type="text" id="inpPimpinan" name="pimpinan_rapat" value="Kepala Sekolah">
+                        <input type="text" id="inpPimpinan" name="pimpinan_rapat" placeholder="Otomatis dari preset kop (dapat diubah)">
                     </div>
                     <div class="notes-field">
                         <label for="inpNotulis">Notulis</label>
-                        <input type="text" id="inpNotulis" name="notulis" value="<?php echo htmlspecialchars((string)($user['nama_lengkap'] ?? 'Notulis'), ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="text" id="inpNotulis" name="notulis" value="<?php echo htmlspecialchars((string)($user['nama_lengkap'] ?? 'Notulis'), ENT_QUOTES, 'UTF-8'); ?>" placeholder="Nama notulis rapat">
                     </div>
                 </div>
 
@@ -376,6 +554,123 @@ $verRec = file_exists(BASE_PATH . '/assets/js/voice-recorder.js') ? filemtime(BA
                 <span>Buka / Unduh PDF A4</span>
             </a>
         </div>
+    </div>
+</div>
+
+<!-- ==========================================================================
+     MODAL UNIVERSAL 3: TAMBAH / EDIT PRESET KOP INSTANSI & PENANDATANGAN PDF
+     ========================================================================== -->
+<div class="ilm-modal-backdrop" id="modalKopInstansi">
+    <div class="ilm-modal-dialog" style="max-width: 740px;">
+        <div class="ilm-modal-gunungan" aria-hidden="true"></div>
+        <div class="ilm-modal-header">
+            <div class="ilm-modal-header__brand">
+                <div class="ilm-modal-header__icon">
+                    <iconify-icon icon="solar:diploma-verified-bold"></iconify-icon>
+                </div>
+                <div>
+                    <h3 class="ilm-modal-header__title" id="kopModalTitle">Edit Preset Kop &amp; TTD PDF</h3>
+                    <p class="ilm-modal-header__subtitle">Seluruh data kop surat, logo, pimpinan, dan notulis tersimpan di database tanpa hardcode</p>
+                </div>
+            </div>
+            <button type="button" class="ilm-modal-header__close" onclick="closeIlmunaModal('modalKopInstansi')" title="Tutup">
+                <iconify-icon icon="solar:close-circle-bold"></iconify-icon>
+            </button>
+        </div>
+
+        <form id="formKopInstansi" enctype="multipart/form-data">
+            <input type="hidden" id="kopId" name="id" value="0">
+            <div class="ilm-modal-body">
+                <div class="notes-form-section-title" style="margin-top:0;">
+                    <span>Identitas Kop Surat PDF A4</span>
+                </div>
+                <div class="notes-form-grid">
+                    <div class="notes-field">
+                        <label for="kopNamaInstansi">Nama Instansi / Organisasi *</label>
+                        <input type="text" id="kopNamaInstansi" name="nama_instansi" required placeholder="Contoh: SMA NEGERI 4 BOJONEGORO">
+                    </div>
+                    <div class="notes-field">
+                        <label for="kopSubJudul">Sub Judul / Unit Kerja</label>
+                        <input type="text" id="kopSubJudul" name="sub_judul_kop" placeholder="Contoh: Sekretariat Notulensi & Tata Usaha">
+                    </div>
+                    <div class="notes-field">
+                        <label for="kopAlamat">Alamat Lengkap</label>
+                        <input type="text" id="kopAlamat" name="alamat" placeholder="Contoh: Jl. Raya Bojonegoro No. 1, Jawa Timur">
+                    </div>
+                    <div class="notes-field">
+                        <label for="kopKontak">Kontak (Website / Telp / Email)</label>
+                        <input type="text" id="kopKontak" name="kontak" placeholder="Contoh: Website: notes.ilmuna.my.id · Email: admin@ilmuna.my.id">
+                    </div>
+                    <div class="notes-field">
+                        <label for="kopKotaTtd">Kota Penandatanganan</label>
+                        <input type="text" id="kopKotaTtd" name="kota_ttd" placeholder="Contoh: Bojonegoro">
+                    </div>
+                    <div class="notes-field">
+                        <label for="kopLogoFile">Logo Kop Surat (PNG/JPG/WEBP, maks. 2 MB)</label>
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <img id="kopLogoPreview" src="<?php echo BASE_URL; ?>/assets/images/logo.png" alt="Logo Kop" style="width:44px; height:44px; object-fit:contain; border-radius:10px; border:1px solid #CBD5E1; background:#F8FAFC; padding:3px; flex-shrink:0;">
+                            <input type="file" id="kopLogoFile" name="logo_file" accept="image/png,image/jpeg,image/webp" style="padding:8px 10px; min-height:42px;">
+                        </div>
+                        <label style="display:inline-flex; align-items:center; gap:6px; margin-top:6px; font-weight:600; font-size:11.5px; color:#64748B; cursor:pointer;" id="kopRemoveLogoWrap">
+                            <input type="checkbox" id="kopRemoveLogo" name="remove_logo" value="1" style="width:auto; min-height:0;">
+                            <span>Kembalikan ke logo default sistem</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="notes-form-section-title">
+                    <span>Pejabat Penandatangan (Kiri — Mengetahui)</span>
+                </div>
+                <div class="notes-form-grid">
+                    <div class="notes-field">
+                        <label for="kopPimpNama">Nama Pimpinan</label>
+                        <input type="text" id="kopPimpNama" name="pimpinan_nama" placeholder="Nama lengkap & gelar pimpinan">
+                    </div>
+                    <div class="notes-field">
+                        <label for="kopPimpJab">Jabatan Pimpinan</label>
+                        <input type="text" id="kopPimpJab" name="pimpinan_jabatan" placeholder="Contoh: Kepala Sekolah / Ketua Rapat">
+                    </div>
+                    <div class="notes-field" style="grid-column: 1 / -1;">
+                        <label for="kopPimpNip">NIP / NIY Pimpinan (Opsional — kosongkan bila tidak perlu)</label>
+                        <input type="text" id="kopPimpNip" name="pimpinan_nip" placeholder="Contoh: 197501012000011001">
+                    </div>
+                </div>
+
+                <div class="notes-form-section-title">
+                    <span>Penandatangan Notulis (Kanan)</span>
+                </div>
+                <div class="notes-form-grid">
+                    <div class="notes-field">
+                        <label for="kopNotNama">Nama Notulis Default</label>
+                        <input type="text" id="kopNotNama" name="notulis_default_nama" placeholder="Nama lengkap notulis">
+                    </div>
+                    <div class="notes-field">
+                        <label for="kopNotJab">Jabatan Notulis</label>
+                        <input type="text" id="kopNotJab" name="notulis_default_jabatan" placeholder="Contoh: Sekretaris / Notulis Rapat">
+                    </div>
+                    <div class="notes-field" style="grid-column: 1 / -1;">
+                        <label for="kopNotNip">NIP / NIY Notulis (Opsional)</label>
+                        <input type="text" id="kopNotNip" name="notulis_default_nip" placeholder="Kosongkan jika tidak menampilkan NIP">
+                    </div>
+                </div>
+
+                <label style="display:flex; align-items:center; gap:9px; padding:11px 14px; border-radius:12px; background:#F0FDFA; border:1px solid #99F6E4; cursor:pointer; font-size:13px; font-weight:700; color:#0D7A87;">
+                    <input type="checkbox" id="kopIsDefault" name="is_default" value="1" style="width:18px; height:18px; min-height:0; accent-color:#0D7A87;">
+                    <span>Jadikan sebagai Preset Kop Default untuk pembuatan PDF A4</span>
+                </label>
+            </div>
+
+            <div class="ilm-modal-footer">
+                <button type="button" class="ilm-modal-btn ilm-modal-btn--ghost" onclick="closeIlmunaModal('modalKopInstansi')">
+                    <iconify-icon icon="solar:close-circle-bold"></iconify-icon>
+                    <span>Batal</span>
+                </button>
+                <button type="submit" class="ilm-modal-btn ilm-modal-btn--primary" id="btnSaveKop">
+                    <iconify-icon icon="solar:diskette-bold"></iconify-icon>
+                    <span>Simpan Preset Kop</span>
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -682,23 +977,195 @@ document.addEventListener('DOMContentLoaded', function () {
             </div>
         `).join('');
 
-        document.getElementById('kopList').innerHTML = state.instansi.map(ins => `
-            <div class="ilm-compact-card" style="border-left: 4px solid #0D7A87;">
-                <div>
-                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
-                        <strong style="color:#1D3B5E; font-family:'Outfit',sans-serif; font-size:15.5px;">${esc(ins.nama_instansi)}</strong>
-                        ${Number(ins.is_default) === 1 ? '<span class="notes-badge notes-badge--final">Default Kop PDF</span>' : ''}
+        document.getElementById('kopList').innerHTML = state.instansi.length
+            ? state.instansi.map(ins => {
+                const isDef = Number(ins.is_default) === 1;
+                const logoSrc = ins.logo_path
+                    ? `${window.ILMUNA_BASE_URL}/${String(ins.logo_path).replace(/^\/+/, '')}`
+                    : `${window.ILMUNA_BASE_URL}/assets/images/logo.png`;
+                return `<div class="ilm-compact-card" id="card-kop-${ins.id}" style="border-left: 4px solid ${isDef ? '#0D7A87' : '#CBD5E1'};">
+                    <div>
+                        <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:10px;">
+                            <div style="display:flex; align-items:center; gap:11px; min-width:0;">
+                                <img src="${esc(logoSrc)}" alt="Logo" style="width:42px; height:42px; object-fit:contain; border-radius:10px; border:1px solid #E2E8F0; background:#F8FAFC; padding:3px; flex-shrink:0;">
+                                <div style="min-width:0;">
+                                    <strong style="color:#1D3B5E; font-family:'Outfit',sans-serif; font-size:15px; display:block; line-height:1.25;">${esc(ins.nama_instansi)}</strong>
+                                    <div style="color:#0D7A87; font-size:12.5px; font-weight:700; margin-top:2px;">${esc(ins.sub_judul_kop || '-')}</div>
+                                </div>
+                            </div>
+                            ${isDef ? '<span class="notes-badge notes-badge--final"><iconify-icon icon="solar:star-bold" width="12"></iconify-icon> Default Kop PDF</span>' : ''}
+                        </div>
+                        <div style="color:#64748B; font-size:12.5px; line-height:1.55;">
+                            <div>${esc(ins.alamat || '-')}</div>
+                            <div>${esc(ins.kontak || '-')} ${ins.kota_ttd ? `· Kota TTD: <strong>${esc(ins.kota_ttd)}</strong>` : ''}</div>
+                        </div>
+                        <div style="margin-top:10px; padding:10px 12px; border-radius:11px; background:#F8FAFC; border:1px solid #E2E8F0; font-size:12px; color:#334155; display:grid; gap:4px;">
+                            <div><strong>Pimpinan:</strong> ${esc(ins.pimpinan_nama || '-')} <span style="color:#64748B;">(${esc(ins.pimpinan_jabatan || '-')}${ins.pimpinan_nip ? ' · NIP. ' + esc(ins.pimpinan_nip) : ''})</span></div>
+                            <div><strong>Notulis:</strong> ${esc(ins.notulis_default_nama || '-')} <span style="color:#64748B;">(${esc(ins.notulis_default_jabatan || '-')}${ins.notulis_default_nip ? ' · NIP. ' + esc(ins.notulis_default_nip) : ''})</span></div>
+                        </div>
                     </div>
-                    <div style="color:#0D7A87; font-size:13px; font-weight:700;">${esc(ins.sub_judul_kop || '')}</div>
-                    <div style="color:#64748B; font-size:12.5px; margin-top:6px; line-height:1.5;">${esc(ins.alamat || '')}<br>${esc(ins.kontak || '')}</div>
-                    <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #E2E8F0; font-size:12px; color:#475569;">
-                        <strong>Pimpinan:</strong> ${esc(ins.pimpinan_nama || '-')} (${esc(ins.pimpinan_jabatan || '-')}) ·
-                        <strong>Notulis:</strong> ${esc(ins.notulis_default_nama || '-')}
+                    <div class="ilm-compact-card__footer" style="margin-top:12px;">
+                        <div>
+                            ${!isDef ? `<button type="button" class="ilm-table-btn btn-default-kop" data-id="${ins.id}" style="width:auto; padding:0 11px; font-size:11.5px; font-weight:700; gap:5px;" title="Jadikan Default Kop PDF">
+                                <iconify-icon icon="solar:star-linear" width="14"></iconify-icon> Jadikan Default
+                            </button>` : '<span style="font-size:11.5px; color:#0D7A87; font-weight:700;">Aktif pada PDF A4</span>'}
+                        </div>
+                        <div style="display:inline-flex; gap:6px;">
+                            <button type="button" class="ilm-table-btn ilm-table-btn--primary btn-edit-kop" data-id="${ins.id}" title="Edit Kop & TTD">
+                                <iconify-icon icon="solar:pen-new-square-bold" width="15"></iconify-icon>&nbsp;Edit
+                            </button>
+                            ${state.instansi.length > 1 ? `<button type="button" class="ilm-table-btn ilm-table-btn--rose btn-del-kop" data-id="${ins.id}" title="Hapus Preset Kop">
+                                <iconify-icon icon="solar:trash-bin-trash-bold" width="15"></iconify-icon>
+                            </button>` : ''}
+                        </div>
                     </div>
-                </div>
-            </div>
-        `).join('');
+                </div>`;
+            }).join('')
+            : '<div style="grid-column:1/-1; text-align:center; padding:32px; color:#64748B;">Belum ada preset kop instansi. Klik <strong>Tambah Preset Kop</strong>.</div>';
+
+        // Sinkronkan dropdown Preset Kop di Studio Rekam Suara
+        syncInstansiDropdown();
+
+        // Bind aksi Edit / Set Default / Hapus Kop (Zero Page Reload)
+        document.querySelectorAll('.btn-edit-kop').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const found = state.instansi.find(x => String(x.id) === String(btn.dataset.id));
+                if (found) openKopModal(found);
+            });
+        });
+
+        document.querySelectorAll('.btn-default-kop').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const fd = new FormData();
+                fd.append('action', 'set_default_instansi');
+                fd.append('id', btn.dataset.id);
+                fd.append('_csrf', window.NOTES_CSRF);
+                try {
+                    const r = await fetch('?ajax=1', { method: 'POST', body: fd });
+                    const res = await r.json();
+                    if (!res.success) return Ilmuna.error('Gagal', res.message);
+                    state.instansi = res.data.instansi || [];
+                    renderAuxTabs();
+                    Ilmuna.success('Default Diperbarui', res.message);
+                } catch (_) {
+                    Ilmuna.error('Kesalahan', 'Gagal mengubah preset kop default.');
+                }
+            });
+        });
+
+        document.querySelectorAll('.btn-del-kop').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const ok = await Ilmuna.confirm('error', 'Hapus Preset Kop?', 'Preset kop instansi ini akan dihapus dari database.', 'Ya, Hapus', 'Batal');
+                if (!ok) return;
+                const fd = new FormData();
+                fd.append('action', 'delete_instansi');
+                fd.append('id', btn.dataset.id);
+                fd.append('_csrf', window.NOTES_CSRF);
+                try {
+                    const r = await fetch('?ajax=1', { method: 'POST', body: fd });
+                    const res = await r.json();
+                    if (!res.success) return Ilmuna.error('Gagal', res.message);
+                    state.instansi = res.data.instansi || [];
+                    renderAuxTabs();
+                    Ilmuna.success('Berhasil Dihapus', res.message);
+                } catch (_) {
+                    Ilmuna.error('Kesalahan', 'Gagal menghapus preset kop.');
+                }
+            });
+        });
     }
+
+    function syncInstansiDropdown() {
+        const sel = document.getElementById('inpInstansi');
+        if (!sel) return;
+        const prev = sel.value;
+        sel.innerHTML = state.instansi.map(ins =>
+            `<option value="${ins.id}" ${Number(ins.is_default) === 1 ? 'selected' : ''}>${esc(ins.nama_instansi)}${Number(ins.is_default) === 1 ? ' (Default)' : ''}</option>`
+        ).join('');
+        if (prev && state.instansi.some(x => String(x.id) === String(prev))) {
+            sel.value = prev;
+        }
+        applyKopDefaultsToStudio(false);
+    }
+
+    function applyKopDefaultsToStudio(force) {
+        const sel = document.getElementById('inpInstansi');
+        const pimpInp = document.getElementById('inpPimpinan');
+        const notInp = document.getElementById('inpNotulis');
+        if (!sel) return;
+        const chosen = state.instansi.find(x => String(x.id) === String(sel.value)) || state.instansi[0];
+        if (!chosen) return;
+        if (pimpInp && (force || !pimpInp.value.trim())) {
+            pimpInp.value = chosen.pimpinan_nama || '';
+        }
+        if (notInp && (force || !notInp.value.trim())) {
+            notInp.value = chosen.notulis_default_nama || notInp.defaultValue || '';
+        }
+    }
+
+    function openKopModal(item = null) {
+        const isEdit = !!item;
+        document.getElementById('kopModalTitle').textContent = isEdit ? 'Edit Preset Kop & TTD PDF' : 'Tambah Preset Kop & TTD PDF';
+        document.getElementById('kopId').value = isEdit ? String(item.id) : '0';
+        document.getElementById('kopNamaInstansi').value = isEdit ? (item.nama_instansi || '') : '';
+        document.getElementById('kopSubJudul').value = isEdit ? (item.sub_judul_kop || '') : '';
+        document.getElementById('kopAlamat').value = isEdit ? (item.alamat || '') : '';
+        document.getElementById('kopKontak').value = isEdit ? (item.kontak || '') : '';
+        document.getElementById('kopKotaTtd').value = isEdit ? (item.kota_ttd || '') : '';
+        document.getElementById('kopPimpNama').value = isEdit ? (item.pimpinan_nama || '') : '';
+        document.getElementById('kopPimpJab').value = isEdit ? (item.pimpinan_jabatan || '') : '';
+        document.getElementById('kopPimpNip').value = isEdit ? (item.pimpinan_nip || '') : '';
+        document.getElementById('kopNotNama').value = isEdit ? (item.notulis_default_nama || '') : '';
+        document.getElementById('kopNotJab').value = isEdit ? (item.notulis_default_jabatan || '') : '';
+        document.getElementById('kopNotNip').value = isEdit ? (item.notulis_default_nip || '') : '';
+        document.getElementById('kopIsDefault').checked = isEdit ? (Number(item.is_default) === 1) : (state.instansi.length === 0);
+        document.getElementById('kopLogoFile').value = '';
+        document.getElementById('kopRemoveLogo').checked = false;
+        const hasCustomLogo = isEdit && !!item.logo_path;
+        document.getElementById('kopRemoveLogoWrap').style.display = hasCustomLogo ? 'inline-flex' : 'none';
+        document.getElementById('kopLogoPreview').src = hasCustomLogo
+            ? `${window.ILMUNA_BASE_URL}/${String(item.logo_path).replace(/^\/+/, '')}`
+            : `${window.ILMUNA_BASE_URL}/assets/images/logo.png`;
+        openIlmunaModal('modalKopInstansi');
+    }
+
+    document.getElementById('btnAddKop').addEventListener('click', () => openKopModal(null));
+    document.getElementById('inpInstansi').addEventListener('change', () => applyKopDefaultsToStudio(true));
+    document.getElementById('kopLogoFile').addEventListener('change', function () {
+        if (this.files && this.files[0]) {
+            const reader = new FileReader();
+            reader.onload = (ev) => { document.getElementById('kopLogoPreview').src = ev.target.result; };
+            reader.readAsDataURL(this.files[0]);
+            document.getElementById('kopRemoveLogo').checked = false;
+        }
+    });
+
+    document.getElementById('formKopInstansi').addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const btn = document.getElementById('btnSaveKop');
+        const origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<iconify-icon icon="solar:refresh-bold"></iconify-icon> <span>Menyimpan…</span>';
+        try {
+            const fd = new FormData(this);
+            fd.append('action', 'save_instansi');
+            fd.append('_csrf', window.NOTES_CSRF);
+            const r = await fetch('?ajax=1', { method: 'POST', body: fd });
+            const res = await r.json();
+            if (!res.success) return Ilmuna.error('Gagal Menyimpan', res.message);
+            state.instansi = res.data.instansi || [];
+            renderAuxTabs();
+            closeIlmunaModal('modalKopInstansi');
+            const card = document.getElementById(`card-kop-${res.data.id}`);
+            if (card) card.classList.add('row-flash');
+            Ilmuna.success('Preset Kop Disimpan', res.message);
+        } catch (_) {
+            Ilmuna.error('Kesalahan Jaringan', 'Gagal menyimpan preset kop instansi.');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+        }
+    });
 
     async function loadAllData() {
         try {
@@ -735,7 +1202,7 @@ document.addEventListener('DOMContentLoaded', function () {
         return recorder;
     }
 
-    const openStudio = () => { ensureRecorder(); openIlmunaModal('modalVoiceStudio'); };
+    const openStudio = () => { ensureRecorder(); applyKopDefaultsToStudio(false); openIlmunaModal('modalVoiceStudio'); };
     document.getElementById('btnOpenStudio').addEventListener('click', openStudio);
     document.getElementById('btnDockRecord').addEventListener('click', openStudio);
     document.getElementById('btnRecStart').addEventListener('click', () => ensureRecorder().start());

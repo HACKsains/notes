@@ -30,11 +30,11 @@ function notes_render_notulen_html(array $doc, array $instansi = []) {
     $keputusan = isset($doc['keputusan']) && is_array($doc['keputusan']) ? $doc['keputusan'] : [];
     $peserta  = isset($meta['peserta']) && is_array($meta['peserta']) ? $meta['peserta'] : [];
 
-    $namaInstansi = trim((string)($instansi['nama_instansi'] ?? 'EKOSISTEM DIGITAL ILMUNA'));
-    $subKop       = trim((string)($instansi['sub_judul_kop'] ?? 'Sekretariat Notulensi Rapat Digital'));
+    $namaInstansi = trim((string)($instansi['nama_instansi'] ?? ''));
+    $subKop       = trim((string)($instansi['sub_judul_kop'] ?? ''));
     $alamatKop    = trim((string)($instansi['alamat'] ?? ''));
-    $kontakKop    = trim((string)($instansi['kontak'] ?? 'notes.ilmuna.my.id'));
-    $kotaTtd      = trim((string)($instansi['kota_ttd'] ?? 'Bojonegoro'));
+    $kontakKop    = trim((string)($instansi['kontak'] ?? ''));
+    $kotaTtd      = trim((string)($instansi['kota_ttd'] ?? ''));
 
     $logoDataUri = '';
     $logoCandidates = [
@@ -44,7 +44,8 @@ function notes_render_notulen_html(array $doc, array $instansi = []) {
     foreach ($logoCandidates as $lc) {
         if ($lc && is_file($lc)) {
             $ext = strtolower(pathinfo($lc, PATHINFO_EXTENSION));
-            $mime = ($ext === 'jpg' || $ext === 'jpeg') ? 'image/jpeg' : 'image/png';
+            $mimeMap = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'webp' => 'image/webp', 'png' => 'image/png'];
+            $mime = $mimeMap[$ext] ?? 'image/png';
             $logoDataUri = 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($lc));
             break;
         }
@@ -57,12 +58,19 @@ function notes_render_notulen_html(array $doc, array $instansi = []) {
     $waktuSelesai  = trim((string)($meta['waktu_selesai'] ?? ''));
     $waktuGabung   = trim($waktuMulai . ($waktuSelesai !== '' ? ' – ' . $waktuSelesai : '')) ?: '-';
     $tempat        = trim((string)($meta['tempat'] ?? '-'));
-    $pimpinan      = trim((string)($meta['pimpinan_rapat'] ?? ($instansi['pimpinan_nama'] ?? 'Pimpinan Rapat')));
+    $metaPimpinan  = trim((string)($meta['pimpinan_rapat'] ?? ''));
+    $pimpinan      = ($metaPimpinan !== '' && !in_array(strtolower($metaPimpinan), ['pimpinan rapat', 'kepala sekolah'], true))
+        ? $metaPimpinan
+        : (trim((string)($instansi['pimpinan_nama'] ?? '')) ?: ($metaPimpinan !== '' ? $metaPimpinan : 'Pimpinan Rapat'));
     $pimpinanJab   = trim((string)($instansi['pimpinan_jabatan'] ?? 'Pimpinan Rapat'));
     $pimpinanNip   = trim((string)($instansi['pimpinan_nip'] ?? ''));
-    $notulis       = trim((string)($meta['notulis'] ?? ($instansi['notulis_default_nama'] ?? 'Notulis')));
+    $metaNotulis   = trim((string)($meta['notulis'] ?? ''));
+    $notulis       = ($metaNotulis !== '' && !in_array(strtolower($metaNotulis), ['notulis', 'notulis rapat'], true))
+        ? $metaNotulis
+        : (trim((string)($instansi['notulis_default_nama'] ?? '')) ?: ($metaNotulis !== '' ? $metaNotulis : 'Notulis'));
     $notulisJab    = trim((string)($instansi['notulis_default_jabatan'] ?? 'Notulis Rapat'));
     $notulisNip    = trim((string)($instansi['notulis_default_nip'] ?? ''));
+    $ttdTanggalLine = ($kotaTtd !== '' ? ($kotaTtd . ', ') : '') . $hariTanggal;
     $kategori      = trim((string)($meta['kategori'] ?? 'Rapat Resmi'));
     $ringkasan     = trim((string)($doc['ringkasan_eksekutif'] ?? ''));
     $penutup       = trim((string)($doc['penutup'] ?? ''));
@@ -476,7 +484,7 @@ function notes_render_notulen_html(array $doc, array $instansi = []) {
             <?php if ($pimpinanNip !== ''): ?><div class="ttd-nip">NIP. <?php echo notes_pdf_esc($pimpinanNip); ?></div><?php endif; ?>
         </div>
         <div class="ttd-col">
-            <div><?php echo notes_pdf_esc($kotaTtd . ', ' . $hariTanggal); ?></div>
+            <div><?php echo notes_pdf_esc($ttdTanggalLine); ?></div>
             <div><?php echo notes_pdf_esc($notulisJab); ?></div>
             <div class="ttd-space"></div>
             <div class="ttd-name"><?php echo notes_pdf_esc($notulis); ?></div>
