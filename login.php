@@ -1,10 +1,10 @@
 <?php
 /**
  * ==============================================================================
- * ILMUNA NOTES — LOGIN PAGE (IDENTIK 100% DENGAN ILMUNA LEARN, NO VERTICAL SCROLL)
+ * ILMUNA NOTES — LOGIN PAGE (IDENTIK ILMUNA LEARN, NO VERTICAL SCROLL)
  * ==============================================================================
  * Tema    : Lumina Gold & Nusantara Split-Panel Overlap + Particle Canvas + Waves
- * Auth    : Margo One SSO (OAuth 2.0 + PKCE S256), Email Google DB Check, & Lokal
+ * Auth    : Margo One SSO (OAuth 2.0 + PKCE S256) & Login Lokal
  * CleanURL: Seluruh rute & redirect tanpa ekstensi .php
  * ==============================================================================
  */
@@ -30,15 +30,14 @@ if (!headers_sent()) {
 
     $csp = implode('; ', [
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://code.iconify.design https://accounts.google.com",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://accounts.google.com",
+        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://code.iconify.design",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
         "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com",
-        "img-src 'self' data: https://*.googleusercontent.com",
-        "connect-src 'self' https://api.iconify.design https://api.simplesvg.com https://api.unisvg.com https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com",
-        "frame-src 'self' https://accounts.google.com",
+        "img-src 'self' data:",
+        "connect-src 'self' https://api.iconify.design https://api.simplesvg.com https://api.unisvg.com",
         "frame-ancestors 'self'",
         "base-uri 'self'",
-        "form-action 'self' https://accounts.google.com",
+        "form-action 'self'",
         "object-src 'none'",
     ]);
     header("Content-Security-Policy: " . $csp);
@@ -128,7 +127,7 @@ if ($ssoEnabled) {
 }
 
 /* ==============================================================================
- * 4. PROSES LOGIN POST (EMAIL GOOGLE CEK DB & LOGIN LOKAL USERNAME/EMAIL)
+ * 4. PROSES LOGIN POST (LOGIN LOKAL USERNAME/EMAIL)
  * ============================================================================== */
 if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $postedToken = '';
@@ -138,50 +137,10 @@ if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $postedToken = $_POST['_csrf'];
     }
 
-    $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
-           || (isset($_POST['ajax']) && $_POST['ajax'] === '1');
-
     if ($postedToken === '' || !hash_equals($csrfToken, $postedToken)) {
         $error = "Sesi formulir tidak valid atau sudah kedaluwarsa. Muat ulang halaman dan coba lagi.";
     } elseif (!empty($_POST['website'])) {
         $error = "Tidak dapat memproses permintaan. Silakan muat ulang halaman.";
-    } elseif (($_POST['login_mode'] ?? '') === 'google') {
-        $rawEmail = isset($_POST['email_google']) && is_string($_POST['email_google']) ? $_POST['email_google'] : '';
-        $googleEmail = strtolower(trim(strip_tags($rawEmail)));
-        $googleEmail = preg_replace('/[\x00-\x1F\x7F]/u', '', $googleEmail);
-        $googleEmail = mb_substr($googleEmail, 0, 150, 'UTF-8');
-
-        if ($googleEmail === '' || !filter_var($googleEmail, FILTER_VALIDATE_EMAIL)) {
-            $error = "Silakan masukkan alamat email Google yang valid.";
-        } else {
-            try {
-                $pdo = getDBConnection();
-                $st = $pdo->prepare("SELECT * FROM users WHERE (LOWER(email_google) = LOWER(?) OR LOWER(email) = LOWER(?)) AND status = 'aktif' LIMIT 1");
-                $st->execute([$googleEmail, $googleEmail]);
-                $u = $st->fetch(PDO::FETCH_ASSOC);
-
-                if ($u) {
-                    notes_establish_user_session($pdo, $u);
-                    $redirectUrl = BASE_URL . '/';
-                    if ($isAjax) {
-                        header('Content-Type: application/json; charset=UTF-8');
-                        echo json_encode(['success' => true, 'redirect' => $redirectUrl]);
-                        exit;
-                    }
-                    header("Location: " . $redirectUrl);
-                    exit;
-                }
-                $error = "Akun Google tersebut belum terdaftar atau belum ditautkan pada database Ilmuna Notes.";
-            } catch (Throwable $e) {
-                $error = "Gagal memverifikasi akun Google: " . $e->getMessage();
-            }
-        }
-
-        if ($isAjax) {
-            header('Content-Type: application/json; charset=UTF-8');
-            echo json_encode(['success' => false, 'message' => $error]);
-            exit;
-        }
     } else {
         $rawIdentifier = '';
         if (isset($_POST['identifier']) && is_string($_POST['identifier'])) {
@@ -1170,164 +1129,6 @@ $verAlert = file_exists(BASE_PATH . '/assets/js/alert.js') ? filemtime(BASE_PATH
             opacity: 0.75;
             pointer-events: none;
         }
-        .btn-google-login {
-            width: 100%;
-            padding: 10px 14px;
-            border-radius: 12px;
-            border: 1.5px solid #E2E8F0;
-            background: rgba(255, 255, 255, 0.92);
-            color: #1E293B;
-            font-family: var(--font-h);
-            font-size: 0.88rem;
-            font-weight: 700;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 10px;
-            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
-            transition: all 0.25s ease;
-        }
-        @media (min-width: 768px) {
-            .btn-google-login { padding: 12px 16px; font-size: 0.92rem; border-radius: 14px; }
-        }
-        .btn-google-login svg {
-            width: 18px;
-            height: 18px;
-            flex-shrink: 0;
-        }
-        .btn-google-login:hover {
-            background: #FFFFFF;
-            border-color: var(--teal);
-            color: var(--navy);
-            transform: translateY(-1px);
-            box-shadow: 0 8px 20px rgba(13, 122, 135, 0.14);
-        }
-        .btn-google-login:active { transform: translateY(0); }
-
-        /* Modal Masuk dengan Google */
-        .google-modal-overlay {
-            position: fixed;
-            inset: 0;
-            z-index: 100050;
-            background: rgba(21, 44, 71, 0.55);
-            backdrop-filter: blur(6px);
-            -webkit-backdrop-filter: blur(6px);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            padding: 16px;
-        }
-        .google-modal-overlay.active { display: flex; }
-        .google-modal-card {
-            width: 100%;
-            max-width: 400px;
-            background: #FFFFFF;
-            border-radius: 20px;
-            padding: 24px 22px;
-            box-shadow: 0 24px 48px rgba(15, 29, 47, 0.25);
-            border: 1px solid #E2E8F0;
-            animation: alertSlide 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
-        }
-        .google-modal-head {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            margin-bottom: 12px;
-        }
-        .google-modal-title-wrap {
-            display: flex;
-            align-items: center;
-            gap: 11px;
-        }
-        .google-modal-badge {
-            width: 40px;
-            height: 40px;
-            border-radius: 12px;
-            background: #F8FAFC;
-            border: 1px solid #E2E8F0;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-        }
-        .google-modal-badge svg { width: 20px; height: 20px; }
-        .google-modal-title {
-            font-family: var(--font-h);
-            font-size: 1.05rem;
-            font-weight: 800;
-            color: var(--navy);
-            line-height: 1.2;
-        }
-        .google-modal-sub {
-            font-size: 0.75rem;
-            color: #64748B;
-            font-weight: 500;
-        }
-        .google-modal-close {
-            background: #F1F5F9;
-            border: none;
-            width: 30px;
-            height: 30px;
-            border-radius: 8px;
-            color: #64748B;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            transition: all 0.2s;
-        }
-        .google-modal-close:hover { background: #E2E8F0; color: var(--navy); }
-        .google-modal-desc {
-            font-size: 0.78rem;
-            color: #475569;
-            line-height: 1.5;
-            margin-bottom: 14px;
-            background: #F8FAFC;
-            border: 1px solid #E2E8F0;
-            border-radius: 10px;
-            padding: 9px 11px;
-        }
-        .google-modal-actions {
-            display: flex;
-            gap: 10px;
-            margin-top: 16px;
-        }
-        .btn-google-cancel {
-            flex: 1;
-            padding: 11px;
-            border-radius: 11px;
-            border: 1.5px solid #E2E8F0;
-            background: #F8FAFC;
-            color: #475569;
-            font-family: var(--font-h);
-            font-size: 0.88rem;
-            font-weight: 700;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-        .btn-google-cancel:hover { background: #E2E8F0; color: var(--navy); }
-        .btn-google-submit {
-            flex: 1.4;
-            padding: 11px;
-            border-radius: 11px;
-            border: none;
-            background: linear-gradient(135deg, #1D3B5E 0%, #0D7A87 100%);
-            color: #FFFFFF;
-            font-family: var(--font-h);
-            font-size: 0.88rem;
-            font-weight: 700;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            box-shadow: 0 8px 18px rgba(13, 122, 135, 0.28);
-            transition: all 0.2s;
-        }
-        .btn-google-submit:hover { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(13, 122, 135, 0.36); }
-        .btn-google-submit:disabled { opacity: 0.7; cursor: not-allowed; }
 
         .form-footer {
             margin-top: 14px;
@@ -1540,27 +1341,18 @@ $verAlert = file_exists(BASE_PATH . '/assets/js/alert.js') ? filemtime(BASE_PATH
                     </button>
                 </form>
 
-                <!-- Masuk dengan Margo One SSO & Akun Google -->
+                <?php if ($ssoEnabled): ?>
+                <!-- Masuk dengan Margo One SSO -->
                 <div class="sso-divider"><span>atau</span></div>
                 <div class="sso-actions-stack">
-                    <?php if ($ssoEnabled): ?>
                     <a href="<?= htmlspecialchars(BASE_URL . '/login?sso_login=1', ENT_QUOTES, 'UTF-8') ?>"
                        class="btn-sso-margo" id="btnMargoSsoLogin">
                         <iconify-icon icon="solar:shield-keyhole-bold" width="19" aria-hidden="true"></iconify-icon>
                         <span>Masuk dengan SSO</span>
                         <span class="sso-brand-pill">Margo One</span>
                     </a>
-                    <?php endif; ?>
-                    <button type="button" class="btn-google-login" id="btnGoogleLogin">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"/>
-                            <path fill="#34A853" d="M3.6 7.4l3.2 2.4C7.7 7.7 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 8.3 2.5 5.1 4.6 3.6 7.4z"/>
-                            <path fill="#FBBC05" d="M12 21.5c2.5 0 4.7-.8 6.3-2.3l-2.9-2.4c-.8.6-1.9 1-3.4 1-3.8 0-5.2-2.5-5.5-3.8l-3.2 2.5c1.5 3 4.8 5 8.7 5z"/>
-                            <path fill="#4285F4" d="M21.1 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.5c-.3 1.3-1.1 2.4-2.1 3.1l2.9 2.4c1.7-1.6 2.8-4 2.8-7.8z"/>
-                        </svg>
-                        <span>Masuk dengan Akun Google</span>
-                    </button>
                 </div>
+                <?php endif; ?>
             </div>
 
             <div class="form-footer">
@@ -1573,67 +1365,6 @@ $verAlert = file_exists(BASE_PATH . '/assets/js/alert.js') ? filemtime(BASE_PATH
                     <a href="https://learn.ilmuna.my.id/privacy" target="_blank" rel="noopener">Privasi</a>
                 </div>
             </div>
-        </div>
-    </div>
-
-    <!-- MODAL MASUK DENGAN AKUN GOOGLE (CEK DB SAJA) -->
-    <div class="google-modal-overlay" id="googleLoginModal" role="dialog" aria-modal="true" aria-labelledby="googleModalTitle">
-        <div class="google-modal-card">
-            <div class="google-modal-head">
-                <div class="google-modal-title-wrap">
-                    <div class="google-modal-badge">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"/>
-                            <path fill="#34A853" d="M3.6 7.4l3.2 2.4C7.7 7.7 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 8.3 2.5 5.1 4.6 3.6 7.4z"/>
-                            <path fill="#FBBC05" d="M12 21.5c2.5 0 4.7-.8 6.3-2.3l-2.9-2.4c-.8.6-1.9 1-3.4 1-3.8 0-5.2-2.5-5.5-3.8l-3.2 2.5c1.5 3 4.8 5 8.7 5z"/>
-                            <path fill="#4285F4" d="M21.1 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.5c-.3 1.3-1.1 2.4-2.1 3.1l2.9 2.4c1.7-1.6 2.8-4 2.8-7.8z"/>
-                        </svg>
-                    </div>
-                    <div>
-                        <div class="google-modal-title" id="googleModalTitle">Masuk dengan Google</div>
-                        <div class="google-modal-sub">Verifikasi akun Google terdaftar</div>
-                    </div>
-                </div>
-                <button type="button" class="google-modal-close" id="btnCloseGoogleModal" aria-label="Tutup">
-                    <i class="fas fa-times"></i>
-                </button>
-            </div>
-
-            <p class="google-modal-desc">
-                Masukkan alamat <strong>Email Google</strong> yang sudah terdaftar atau ditautkan pada akun Ilmuna Anda.
-            </p>
-
-            <form method="POST" action="<?= htmlspecialchars(BASE_URL . '/login', ENT_QUOTES, 'UTF-8') ?>" id="googleLoginForm" novalidate>
-                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
-                <input type="hidden" name="login_mode" value="google">
-                <div class="hp-field" aria-hidden="true">
-                    <input type="text" name="website" tabindex="-1" autocomplete="off">
-                </div>
-
-                <div class="field" style="margin-bottom: 0;">
-                    <label class="field-label" for="googleEmailInput">Email Google</label>
-                    <div class="input-wrap">
-                        <i class="fab fa-google"></i>
-                        <input type="email"
-                               id="googleEmailInput"
-                               name="email_google"
-                               class="form-input"
-                               placeholder="nama@gmail.com"
-                               maxlength="150"
-                               required
-                               autocomplete="email"
-                               spellcheck="false">
-                    </div>
-                </div>
-
-                <div class="google-modal-actions">
-                    <button type="button" class="btn-google-cancel" id="btnCancelGoogleModal">Batal</button>
-                    <button type="submit" class="btn-google-submit" id="btnSubmitGoogleLogin">
-                        <span>Masuk</span>
-                        <i class="fas fa-arrow-right" style="font-size: 0.8rem;"></i>
-                    </button>
-                </div>
-            </form>
         </div>
     </div>
 
@@ -1798,93 +1529,7 @@ $verAlert = file_exists(BASE_PATH . '/assets/js/alert.js') ? filemtime(BASE_PATH
             });
         }
 
-        /* ---------- 7. Masuk dengan Akun Google (Cek DB Saja) ---------- */
-        var btnGoogleLogin   = document.getElementById('btnGoogleLogin');
-        var googleModal      = document.getElementById('googleLoginModal');
-        var btnCloseGoogle   = document.getElementById('btnCloseGoogleModal');
-        var btnCancelGoogle  = document.getElementById('btnCancelGoogleModal');
-        var googleForm       = document.getElementById('googleLoginForm');
-        var googleEmailInput = document.getElementById('googleEmailInput');
-        var btnSubmitGoogle  = document.getElementById('btnSubmitGoogleLogin');
-
-        function openGoogleModal() {
-            if (!googleModal) return;
-            googleModal.classList.add('active');
-            setTimeout(function () {
-                if (googleEmailInput) googleEmailInput.focus();
-            }, 80);
-        }
-        function closeGoogleModal() {
-            if (!googleModal) return;
-            googleModal.classList.remove('active');
-        }
-
-        if (btnGoogleLogin) btnGoogleLogin.addEventListener('click', openGoogleModal);
-        if (btnCloseGoogle) btnCloseGoogle.addEventListener('click', closeGoogleModal);
-        if (btnCancelGoogle) btnCancelGoogle.addEventListener('click', closeGoogleModal);
-        if (googleModal) {
-            googleModal.addEventListener('click', function (e) {
-                if (e.target === googleModal) closeGoogleModal();
-            });
-        }
-        document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape' && googleModal && googleModal.classList.contains('active')) {
-                closeGoogleModal();
-            }
-        });
-
-        if (googleForm && btnSubmitGoogle) {
-            var defaultModalSubmitHtml = btnSubmitGoogle.innerHTML;
-            googleForm.addEventListener('submit', function (e) {
-                e.preventDefault();
-                var emailVal = googleEmailInput ? googleEmailInput.value.trim() : '';
-                if (!emailVal) {
-                    if (window.Ilmuna && typeof window.Ilmuna.toast === 'function') {
-                        window.Ilmuna.toast('warning', 'Perhatian', 'Silakan masukkan alamat email Google Anda.');
-                    }
-                    if (googleEmailInput) googleEmailInput.focus();
-                    return;
-                }
-                btnSubmitGoogle.disabled = true;
-                btnSubmitGoogle.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i><span>Memeriksa...</span>';
-
-                var fd = new FormData();
-                fd.append('csrf_token', <?= json_encode($csrfToken) ?>);
-                fd.append('login_mode', 'google');
-                fd.append('ajax', '1');
-                fd.append('email_google', emailVal);
-
-                fetch(<?= json_encode(BASE_URL . '/login') ?>, {
-                    method: 'POST',
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
-                    body: fd
-                })
-                .then(function (r) { return r.json(); })
-                .then(function (res) {
-                    if (res && res.success && res.redirect) {
-                        closeGoogleModal();
-                        if (window.Ilmuna && typeof window.Ilmuna.toast === 'function') {
-                            window.Ilmuna.toast('success', 'Berhasil Masuk', 'Akun Google terverifikasi. Mengalihkan...');
-                        }
-                        setTimeout(function () { window.location.href = res.redirect; }, 350);
-                        return;
-                    }
-                    var msg = (res && res.message) ? res.message : 'Akun Google tidak terdaftar di database.';
-                    if (window.Ilmuna && typeof window.Ilmuna.alert === 'function') {
-                        window.Ilmuna.alert('error', 'Tidak Dapat Masuk', window.Ilmuna.escape(msg), 'Mengerti');
-                    }
-                    btnSubmitGoogle.disabled = false;
-                    btnSubmitGoogle.innerHTML = defaultModalSubmitHtml;
-                })
-                .catch(function () {
-                    btnSubmitGoogle.disabled = false;
-                    btnSubmitGoogle.innerHTML = defaultModalSubmitHtml;
-                    googleForm.submit();
-                });
-            });
-        }
-
-        /* ---------- 8. PWA Install Button (aktif otomatis bila didukung) ---------- */
+        /* ---------- 7. PWA Install Button (aktif otomatis bila didukung) ---------- */
         var deferredPrompt = null;
         var btnPwa = document.getElementById('btnPwaInstall');
         window.addEventListener('beforeinstallprompt', function (e) {
