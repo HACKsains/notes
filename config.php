@@ -100,7 +100,7 @@ define('APP_NAME', 'Ilmuna Notes');
 define('APP_TAGLINE', 'Notulensi Rapat Otomatis Berbasis Rekam Suara & AI');
 define('APP_VERSION', '1.0.0-foundation');
 define('APP_DOMAIN', notes_env('APP_DOMAIN', 'notes.ilmuna.my.id'));
-define('APP_KEY', notes_env('APP_KEY', 'ilmuna_notes_secret_key_2026'));
+define('APP_KEY', notes_env('APP_KEY', '778d6b985185ae64918448c72658c822aeebacfeb86a46dfe649f393ff0ddec6'));
 
 // Base URL Auto-detection (Persis learn/config.php)
 $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' || (isset($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] == 443)) ? "https://" : "http://";
