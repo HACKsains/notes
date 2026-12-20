@@ -127,10 +127,10 @@ if (!defined('ILMUNA_SSO_URL')) {
     define('ILMUNA_SSO_URL', notes_env('ILMUNA_SSO_URL', 'https://margo-one.ilmuna.my.id'));
 }
 if (!defined('ILMUNA_SSO_PUBLIC_KEY')) {
-    define('ILMUNA_SSO_PUBLIC_KEY', notes_env('ILMUNA_SSO_PUBLIC_KEY', 'pk_sso_9c4e7a2b5f18d3064a8e2c91f7b0d53e'));
+    define('ILMUNA_SSO_PUBLIC_KEY', notes_env('ILMUNA_SSO_PUBLIC_KEY', 'pk_sso_d7f2d469e3052220bbbc861ea4b40f0b'));
 }
 if (!defined('ILMUNA_SSO_PRIVATE_KEY')) {
-    define('ILMUNA_SSO_PRIVATE_KEY', notes_env('ILMUNA_SSO_PRIVATE_KEY', 'sk_sso_6b1f8d4e9a2c7053e8f1a4d6c2b9073f5e8a1d4c7b2096f3a8e5d1c4b7029a6e'));
+    define('ILMUNA_SSO_PRIVATE_KEY', notes_env('ILMUNA_SSO_PRIVATE_KEY', 'sk_sso_457cc72470551734d7be18b051f4b10a9a2d3dec8c84218f2a59fdec40d85002'));
 }
 if (!defined('ILMUNA_SSO_SIG_MODE')) {
     define('ILMUNA_SSO_SIG_MODE', notes_env('ILMUNA_SSO_SIG_MODE', 'HMAC-SHA256'));
@@ -246,17 +246,17 @@ define('NOTES_STORAGE_JOBS', BASE_PATH . '/storage/jobs');
 define('NOTES_STORAGE_LOGS', BASE_PATH . '/storage/logs');
 
 // ==============================================================================
-// DATABASE CREDENTIALS (MySQL InnoDB + Auto-Create + SQLite Fallback)
+// DATABASE CREDENTIALS (Produksi cPanel uofruaju_notes + Fallback Laragon & SQLite)
 // ==============================================================================
 define('DB_HOST', notes_env('DB_HOST', 'localhost'));
 define('DB_PORT', notes_env('DB_PORT', '3306'));
-define('DB_NAME', notes_env('DB_NAME', 'ilmuna_notes'));
-define('DB_USER', notes_env('DB_USER', 'root'));
-define('DB_PASS', notes_env('DB_PASS', ''));
+define('DB_NAME', notes_env('DB_NAME', 'uofruaju_notes'));
+define('DB_USER', notes_env('DB_USER', 'uofruaju_notes'));
+define('DB_PASS', notes_env('DB_PASS', 'Ilmuna28@'));
 define('DB_CHARSET', 'utf8mb4');
 
 /**
- * Get PDO Database Connection (Singleton + Auto-Migration + SQLite Fallback)
+ * Get PDO Database Connection (Singleton + Auto-Migration + Laragon & SQLite Fallback)
  */
 function getDBConnection() {
     static $pdo = null;
@@ -265,6 +265,7 @@ function getDBConnection() {
     }
 
     $errors = [];
+    // 1. Koneksi langsung dengan kredensial utama (Produksi cPanel / .env)
     try {
         $dsn = "mysql:host=" . DB_HOST . ";port=" . DB_PORT . ";dbname=" . DB_NAME . ";charset=" . DB_CHARSET;
         $pdo = new PDO($dsn, DB_USER, DB_PASS, [
@@ -275,6 +276,7 @@ function getDBConnection() {
         ]);
     } catch (PDOException $e1) {
         $errors[] = "Main MySQL: " . $e1->getMessage();
+        // 2. Coba buat database jika belum ada dengan user utama
         try {
             $dsnNoDb = "mysql:host=" . DB_HOST . ";port=" . DB_PORT . ";charset=" . DB_CHARSET;
             $tmpPdo = new PDO($dsnNoDb, DB_USER, DB_PASS, [
@@ -286,19 +288,36 @@ function getDBConnection() {
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => false,
+                PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci, time_zone = '+07:00'"
             ]);
         } catch (PDOException $e2) {
             $errors[] = "Create MySQL DB: " . $e2->getMessage();
-            // Safe offline SQLite fallback agar pondasi langsung dapat diuji tanpa MySQL berjalan
+            // 3. Fallback pengembangan lokal (Laragon / XAMPP: 127.0.0.1 root tanpa sandi)
             try {
-                $sqliteFile = BASE_PATH . '/ilmuna_notes.sqlite';
-                $pdo = new PDO("sqlite:" . $sqliteFile, null, null, [
+                $localPdo = new PDO("mysql:host=127.0.0.1;port=3306;charset=" . DB_CHARSET, 'root', '', [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_TIMEOUT => 2
+                ]);
+                $localPdo->exec("CREATE DATABASE IF NOT EXISTS `" . DB_NAME . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+                $pdo = new PDO("mysql:host=127.0.0.1;port=3306;dbname=" . DB_NAME . ";charset=" . DB_CHARSET, 'root', '', [
                     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                    PDO::ATTR_EMULATE_PREPARES => false,
+                    PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci, time_zone = '+07:00'"
                 ]);
-                $pdo->exec("PRAGMA foreign_keys = ON;");
             } catch (PDOException $e3) {
-                die("Database Connection Error: " . htmlspecialchars(implode(' | ', $errors), ENT_QUOTES, 'UTF-8'));
+                $errors[] = "Local Dev MySQL: " . $e3->getMessage();
+                // 4. Safe offline SQLite fallback agar pondasi tetap dapat berjalan tanpa MySQL
+                try {
+                    $sqliteFile = BASE_PATH . '/ilmuna_notes.sqlite';
+                    $pdo = new PDO("sqlite:" . $sqliteFile, null, null, [
+                        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                    ]);
+                    $pdo->exec("PRAGMA foreign_keys = ON;");
+                } catch (PDOException $e4) {
+                    die("Database Connection Error: " . htmlspecialchars(implode(' | ', $errors), ENT_QUOTES, 'UTF-8'));
+                }
             }
         }
     }
