@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -18,6 +19,31 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
+
+
+def _load_env_file(env_path: Path) -> None:
+    """Memuat file .env root proyek secara aman menggunakan Python stdlib (cocok cPanel)."""
+    if not env_path.is_file():
+        return
+    try:
+        for raw_line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if not key or key.startswith("export "):
+                key = key.replace("export ", "", 1).strip()
+            if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+                val = val[1:-1]
+            if key and not os.environ.get(key):
+                os.environ[key] = val
+    except Exception:
+        pass
+
+
+_load_env_file(SCRIPT_DIR.parent / ".env")
 
 from notulen_structurer import build_notulen_document  # noqa: E402
 from transcriber import transcribe_input  # noqa: E402

@@ -698,8 +698,11 @@ document.addEventListener('DOMContentLoaded', function () {
         healthBtn.addEventListener('click', () => {
             if (!state.health || !window.Ilmuna) return;
             const h = state.health;
+            const asrList = Array.isArray(h.asr_active_engines) && h.asr_active_engines.length
+                ? h.asr_active_engines.join(', ')
+                : 'Belum ada API Key ASR (.env)';
             Ilmuna.alert('info', 'Diagnostik Engine Ilmuna Notes',
-                `PHP ${h.php_version} · DB ${String(h.db_driver || '').toUpperCase()} (${h.db_tables} tabel) · Python 3: ${h.python_ready ? 'Aktif' : 'Belum terdeteksi'} · Chrome PDF: ${h.pdf_ready ? 'Aktif' : 'Fallback HTML'} · SSO: ${h.sso_url}`,
+                `PHP ${h.php_version} · DB ${String(h.db_driver || '').toUpperCase()} (${h.db_tables} tabel) · Python 3: ${h.python_ready ? 'Aktif' : 'Belum terdeteksi'} · ASR Cloud: ${asrList} · Chrome PDF: ${h.pdf_ready ? 'Aktif' : 'Fallback HTML'} · SSO: ${h.sso_url}`,
                 'Tutup'
             );
         });

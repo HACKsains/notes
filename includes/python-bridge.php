@@ -134,7 +134,30 @@ function notes_run_python_pipeline(array $opts) {
         2 => ['pipe', 'w'],
     ];
 
-    $proc = @proc_open($cmdLine, $descriptors, $pipes, NOTES_PYTHON_DIR);
+    // Teruskan environment .env (API key Gemini/Groq/OpenAI & UTF-8) secara eksplisit ke Python
+    $childEnv = [];
+    foreach (getenv() as $k => $v) {
+        if (is_string($k) && is_string($v)) {
+            $childEnv[$k] = $v;
+        }
+    }
+    $forwardKeys = [
+        'GEMINI_API_KEY', 'GEMINI_MODEL',
+        'GROQ_API_KEY', 'GROQ_WHISPER_MODEL',
+        'OPENAI_API_KEY', 'OPENAI_WHISPER_MODEL',
+        'WHISPER_MODEL_SIZE', 'WHISPER_DEVICE', 'WHISPER_COMPUTE_TYPE',
+        'NOTES_ASR_PROVIDER', 'NOTES_LLM_PROVIDER',
+    ];
+    foreach ($forwardKeys as $fk) {
+        $val = notes_env($fk, '');
+        if ($val !== '') {
+            $childEnv[$fk] = $val;
+        }
+    }
+    $childEnv['PYTHONIOENCODING'] = 'utf-8';
+    $childEnv['PYTHONUTF8'] = '1';
+
+    $proc = @proc_open($cmdLine, $descriptors, $pipes, NOTES_PYTHON_DIR, $childEnv);
     if (!is_resource($proc)) {
         return ['success' => false, 'error' => 'Gagal menjalankan proses Python (proc_open tidak tersedia).'];
     }
